@@ -2,28 +2,23 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useData } from './api/client';
 import type { Meta, SurveyAnswer } from './api/types';
 
-/** 설문 응답은 이 탭(sessionStorage)에만 둔다. 서버에 저장하지 않는다. */
+/**
+ * 설문 응답과 선택한 연령대는 메모리에만 둔다. 서버에도, 브라우저 저장소에도 남기지 않는다.
+ * 그래서 새로고침하면 설문을 처음부터 다시 할 수 있다(시연·여러 사람 체험용).
+ * 데이터 조건(dataset)만 이 탭(sessionStorage)에 기억한다.
+ */
 interface Draft { answers: Record<string, SurveyAnswer>; ageGroup: string | null; dataset: string }
-const STORAGE_KEY = 'appbti:draft:v2';
+const DATASET_KEY = 'appbti:dataset:v1';
 const empty = (dataset = 'basic'): Draft => ({ answers: {}, ageGroup: null, dataset });
 
-function isAnswer(value: unknown): value is SurveyAnswer {
-  if (!value || typeof value !== 'object') return false;
-  const a = value as Record<string, unknown>;
-  if (typeof a.questionId !== 'string') return false;
-  if (a.status === 'answered') return typeof a.value === 'number' && Number.isInteger(a.value);
-  return (a.status === 'not_used' || a.status === 'unknown') && a.value === null;
-}
-function restore(): Draft {
+function restoreDataset(): string {
   try {
-    const value = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null') as Draft | null;
-    if (value && typeof value.dataset === 'string' && value.answers && typeof value.answers === 'object'
-      && Object.values(value.answers).every(isAnswer)
-      && (value.ageGroup === null || typeof value.ageGroup === 'string')) return value;
-  } catch { /* 브라우저 저장소가 막혀 있어도 체험은 계속한다. */ }
-  return empty();
+    // 예전 버전이 남긴 응답 저장분은 지운다.
+    sessionStorage.removeItem('appbti:draft:v2');
+    return sessionStorage.getItem(DATASET_KEY) || 'basic';
+  } catch { return 'basic'; /* 브라우저 저장소가 막혀 있어도 체험은 계속한다. */ }
 }
-const initial = restore();
+const initial = empty(restoreDataset());
 
 interface State {
   meta: Meta | null; error: string | null; reload: () => void; draft: Draft;
@@ -39,7 +34,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { data: meta, error, reload } = useData<Meta>('/meta', draft.dataset);
   const update = (next: (previous: Draft) => Draft) => setDraft(previous => {
     const value = next(previous);
-    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* 메모리 상태로 계속한다. */ }
+    try { sessionStorage.setItem(DATASET_KEY, value.dataset); } catch { /* 메모리 상태로 계속한다. */ }
     return value;
   });
   return <AppContext.Provider value={{ meta, error, reload, draft,
